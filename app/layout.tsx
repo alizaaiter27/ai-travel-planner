@@ -1,30 +1,20 @@
 import type { Metadata } from "next";
-import { Geist_Mono, Inter, Playfair_Display } from "next/font/google";
+import { Albert_Sans } from "next/font/google";
 import SiteFooter from "@/components/SiteFooter";
 import SiteHeader from "@/components/SiteHeader";
+import { THEME_SCRIPT } from "@/lib/theme-script";
 import "./globals.css";
 
-// Inter for reading, Playfair Display for headings (an editorial,
-// travel-magazine feel). next/font self-hosts them: no request to Google.
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-});
-
-const playfair = Playfair_Display({
-  variable: "--font-playfair",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+// next/font self-hosts the font: no request to Google from the browser.
+const albert = Albert_Sans({
+  variable: "--font-albert",
+  subsets: ["latin", "latin-ext"],
 });
 
 export const metadata: Metadata = {
   title: {
-    default: "AI Travel Planner",
-    template: "%s · AI Travel Planner",
+    default: "RIHLA",
+    template: "%s · RIHLA",
   },
   description:
     "Plan a day-by-day trip with real places, suggested times, and estimated costs.",
@@ -32,11 +22,13 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      className={`${inter.variable} ${playfair.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col">
+    // suppressHydrationWarning: the script below may add the "dark" class
+    // before React starts, which is expected.
+    <html lang="en" className={`${albert.variable} antialiased`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
+      <body>
         <SiteHeader />
         {children}
         <SiteFooter />

@@ -1,109 +1,179 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import ItineraryView from "@/components/ItineraryView";
+import LineMap from "@/components/LineMap";
 import PlaceCandidates from "@/components/PlaceCandidates";
 import SaveTripPanel from "@/components/SaveTripPanel";
 import TripForm from "@/components/TripForm";
-import { AlertCircleIcon, CheckIcon, SpinnerIcon } from "@/components/icons";
+import { CheckIcon } from "@/components/icons";
 import { fetchPlan, PlanRequestError, type Plan } from "@/lib/api/plan-client";
 import type { TripRequest } from "@/types/trip";
-
-type Status = "idle" | "loading" | "success" | "error";
 
 type PlanError = {
   message: string;
   canRetry: boolean;
 };
 
-// Owns the planning flow: form → loading → itinerary (or an error).
-// The form and the results both need this state, so it lives in their parent.
-export default function TripPlanner() {
-  const [status, setStatus] = useState<Status>("idle");
+// The plan opens as "/?plan", so the browser's back button returns to the
+// form instead of leaving the site.
+const PLAN_PARAM = "plan";
+
+// Owns the planning flow: form → waiting → plan (or the form with an error).
+// `children` are the rest of the home page, shown only with the form.
+export default function TripPlanner({ children }: { children: React.ReactNode }) {
+  const [loading, setLoading] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
   // The plan together with the request that produced it (for the budget).
   const [result, setResult] = useState<{ plan: Plan; request: TripRequest } | null>(null);
   const [error, setError] = useState<PlanError | null>(null);
   // The last request, so "Try again" can resend it. A ref (not state) because
   // changing it doesn't need to redraw anything.
   const lastRequest = useRef<TripRequest | null>(null);
-  const outcomeRef = useRef<HTMLElement>(null);
+  const planRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
 
-  // When results or an error appear, move focus to them and scroll their top
-  // into view. (focus() alone only scrolls until *part* of a tall section shows.)
+  const view = loading ? "wait" : planOpen && result ? "plan" : "home";
+
+  // Move keyboard and screen reader users to what just appeared.
   useEffect(() => {
-    if (status !== "success" && status !== "error") return;
-    const outcome = outcomeRef.current;
-    outcome?.focus({ preventScroll: true });
-    outcome?.scrollIntoView({ block: "start" });
-  }, [status]);
+    if (view === "plan") planRef.current?.focus({ preventScroll: true });
+  }, [view]);
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
 
   async function handlePlan(request: TripRequest) {
     lastRequest.current = request;
-    setStatus("loading");
-    setResult(null);
-    setError(null);
+    changeScreen(() => {
+      setLoading(true);
+      setError(null);
+    });
 
     try {
-      setResult({ plan: await fetchPlan(request), request });
-      setStatus("success");
+      const plan = await fetchPlan(request);
+      if (!new URLSearchParams(window.location.search).has(PLAN_PARAM)) {
+        window.history.pushState(null, "", `?${PLAN_PARAM}`);
+      }
+      changeScreen(() => {
+        setResult({ plan, request });
+        setPlanOpen(true);
+        setLoading(false);
+      });
     } catch (err) {
-      setError(
-        err instanceof PlanRequestError
-          ? { message: err.message, canRetry: err.canRetry }
-          : { message: "Something unexpected went wrong. Please try again.", canRetry: true },
-      );
-      setStatus("error");
+      changeScreen(() => {
+        setError(
+          err instanceof PlanRequestError
+            ? { message: err.message, canRetry: err.canRetry }
+            : { message: "Something unexpected went wrong. Please try again.", canRetry: true },
+        );
+        setLoading(false);
+      });
     }
   }
 
-  function handleRetry() {
-    if (lastRequest.current) handlePlan(lastRequest.current);
+  function reopenPlan() {
+    window.history.pushState(null, "", `?${PLAN_PARAM}`);
+  }
+
+  function handleAddressChange(open: boolean) {
+    if (open === planOpen) return;
+    if (result) changeScreen(() => setPlanOpen(open));
+    else setPlanOpen(open);
   }
 
   return (
-    <div className="space-y-12">
-      <div className="max-w-3xl">
-        <TripForm onSubmit={handlePlan} isLoading={status === "loading"} />
+    <>
+      <Suspense fallback={null}>
+        <WatchAddress onChange={handleAddressChange} />
+      </Suspense>
+
+      {/* Hidden, not removed: the answers stay in the form. */}
+      <div className="view" hidden={view !== "home"}>
+        <LineMap kind="home" />
+        <section className="hero">
+          <h1>
+            Plan a trip
+            <br />
+            with real places
+          </h1>
+          {result && (
+            <button type="button" className="txt resume" onClick={reopenPlan}>
+              Back to your plan for {result.plan.itinerary.destination}
+            </button>
+          )}
+          {error && (
+            <div ref={errorRef} tabIndex={-1} role="alert" className="glass trouble">
+              <div>
+                <b>We couldn’t plan this trip</b>
+                <p>{error.message}</p>
+              </div>
+              {error.canRetry && (
+                <button
+                  type="button"
+                  className="go small"
+                  onClick={() => lastRequest.current && handlePlan(lastRequest.current)}
+                >
+                  Try again
+                </button>
+              )}
+            </div>
+          )}
+          <TripForm onSubmit={handlePlan} />
+        </section>
+        {children}
       </div>
 
-      {status === "loading" && (
-        <div className="max-w-3xl">
-          <LoadingState />
-        </div>
-      )}
+      {view === "wait" && <Waiting />}
 
-      {status === "error" && error && (
-        <section
-          ref={outcomeRef}
-          tabIndex={-1}
-          aria-label="Error"
-          className="max-w-3xl scroll-mt-6 focus:outline-none"
-        >
-          <ErrorState error={error} onRetry={handleRetry} />
-        </section>
-      )}
-
-      {status === "success" && result && (
-        <section
-          ref={outcomeRef}
-          tabIndex={-1}
-          aria-label="Your trip"
-          className="space-y-8 scroll-mt-6 focus:outline-none"
-        >
+      {view === "plan" && result && (
+        <div ref={planRef} tabIndex={-1} role="region" aria-label="Your trip">
           <ItineraryView
             itinerary={result.plan.itinerary}
             places={result.plan.places}
             budget={result.request.budget}
-          />
-          <SaveTripPanel request={result.request} plan={result.plan} />
-          <PlaceCandidates
-            destinationName={result.plan.destinationName}
-            places={result.plan.places}
-          />
-        </section>
+            back={
+              <button type="button" className="back" onClick={() => window.history.pushState(null, "", "/")}>
+                Plan a new trip
+              </button>
+            }
+          >
+            <SaveTripPanel request={result.request} plan={result.plan} />
+            <PlaceCandidates
+              destinationName={result.plan.destinationName}
+              places={result.plan.places}
+            />
+          </ItineraryView>
+        </div>
       )}
-    </div>
+    </>
   );
+}
+
+// Tells the planner when "?plan" comes or goes (back button, header links).
+// Apart, inside <Suspense>, so the rest of the page can still be prebuilt.
+function WatchAddress({ onChange }: { onChange: (open: boolean) => void }) {
+  const open = useSearchParams().has(PLAN_PARAM);
+  useEffect(() => {
+    onChange(open);
+    // Only the address matters; onChange is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  return null;
+}
+
+// Swaps screens with a short fade where the browser can, and starts the new
+// screen at its top (unless a link asks for a place on the page).
+function changeScreen(update: () => void) {
+  const run = () => {
+    flushSync(update);
+    if (!window.location.hash) window.scrollTo({ top: 0, behavior: "instant" });
+  };
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if ("startViewTransition" in document && !calm) document.startViewTransition(run);
+  else queueMicrotask(run); // flushSync isn't allowed inside an effect
 }
 
 // What the server does, in order, with roughly when each step starts.
@@ -116,7 +186,7 @@ const LOADING_STEPS = [
   { label: "Checking the plan and adding up costs", startsAt: 30 },
 ];
 
-function LoadingState() {
+function Waiting() {
   // Counts seconds while waiting: a plan takes 15–45 s, and a visible
   // counter shows the page is still working rather than frozen.
   const [seconds, setSeconds] = useState(0);
@@ -128,75 +198,23 @@ function LoadingState() {
   const activeIndex = LOADING_STEPS.findLastIndex((step) => seconds >= step.startsAt);
 
   return (
-    <div className="rounded-2xl border border-line bg-surface p-5 sm:p-8">
-      <div className="flex items-baseline justify-between gap-4">
-        {/* Only this static line is announced, not every tick of the counter. */}
-        <p role="status" className="font-medium">
-          Planning your trip…
-        </p>
-        <p aria-hidden="true" className="font-mono text-sm text-ink-muted">
-          {seconds}s
-        </p>
-      </div>
-      <ol className="mt-5 space-y-3" aria-hidden="true">
-        {LOADING_STEPS.map((step, index) => {
-          const state = index < activeIndex ? "done" : index === activeIndex ? "active" : "waiting";
-          return (
-            <li key={step.label} className="flex items-center gap-3 text-sm">
-              <span
-                className={
-                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full " +
-                  (state === "done"
-                    ? "bg-primary text-on-primary"
-                    : state === "active"
-                      ? "bg-primary-soft text-primary"
-                      : "border border-line text-ink-muted")
-                }
-              >
-                {state === "done" ? (
-                  <CheckIcon className="h-4 w-4" />
-                ) : state === "active" ? (
-                  <SpinnerIcon className="h-4 w-4" />
-                ) : (
-                  <span className="text-xs">{index + 1}</span>
-                )}
-              </span>
-              <span className={state === "waiting" ? "text-ink-muted" : "font-medium"}>
+    <div className="view wait">
+      <LineMap kind="pass" />
+      {/* Only this static line is announced, not every tick of the counter. */}
+      <h1 role="status">Planning your trip…</h1>
+      <div className="glass" aria-hidden="true">
+        <ol>
+          {LOADING_STEPS.map((step, index) => {
+            const done = index < activeIndex;
+            return (
+              <li key={step.label} className={done ? "ok" : index === activeIndex ? "on" : undefined}>
+                <span className={done ? "bead ok" : "bead"}>{done ? <CheckIcon /> : index + 1}</span>
                 {step.label}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-      {/* Placeholder blocks shaped like the result ("skeleton" loading). */}
-      <div className="mt-8 space-y-4 motion-safe:animate-pulse" aria-hidden="true">
-        <div className="h-6 w-2/3 rounded bg-surface-muted" />
-        <div className="h-28 rounded-xl bg-surface-muted" />
-        <div className="h-28 rounded-xl bg-surface-muted" />
-      </div>
-    </div>
-  );
-}
-
-function ErrorState({ error, onRetry }: { error: PlanError; onRetry: () => void }) {
-  return (
-    <div
-      role="alert"
-      className="flex gap-3 rounded-2xl border border-red-300 bg-red-50 p-5 text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-    >
-      <AlertCircleIcon className="mt-0.5 h-5 w-5 shrink-0" />
-      <div>
-        <p className="font-medium">We couldn&apos;t plan this trip</p>
-        <p className="mt-1 text-sm">{error.message}</p>
-        {error.canRetry && (
-          <button
-            type="button"
-            onClick={onRetry}
-            className="mt-4 min-h-11 rounded-lg border border-red-300 bg-white px-4 text-sm font-medium text-red-900 hover:bg-red-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 dark:border-red-800 dark:bg-red-900 dark:text-red-100 dark:hover:bg-red-800"
-          >
-            Try again
-          </button>
-        )}
+              </li>
+            );
+          })}
+        </ol>
+        <p className="sec">{seconds} seconds. It usually takes 15 to 45.</p>
       </div>
     </div>
   );
