@@ -100,13 +100,12 @@ function Tube({ d, color }: Line) {
 function Bridge({ middle, color }: { middle: Point; color: string }) {
   return (
     <g className="bridge">
-      <path className="d" d={bridgeShape(middle, 4, 36, 15)} />
-      <path style={{ fill: color }} d={bridgeShape(middle, 28, 35)} />
+      <path className="d" d={bridgeShape(middle, 10, 38, 4)} />
+      <path style={{ fill: color }} d={bridgeShape(middle, 28, 32)} />
       <path className="e" d={bridgeShape([middle[0] + 1, middle[1]], 7, 0)} />
-      <path className="i" d={bridgeShape(middle, 18, 23)} />
-      <path className="j" d={bridgeShape(middle, 9, 12)} />
-      <path className="g" d={bridgeShape(middle, 0, 20)} />
-      <path className="h" d={bridgeShape([middle[0] - 1, middle[1]], 2.6, 4)} />
+      <path className="i" d={bridgeShape(middle, 18, 20)} />
+      <path className="j" d={bridgeShape(middle, 9, 0)} />
+      <path className="h" d={bridgeShape([middle[0] - 1, middle[1]], 2.6, 3)} />
     </g>
   );
 }
@@ -134,8 +133,8 @@ function climbs(d: string, bridges: Point[]): string {
       .join("");
   // The light rides downwards, turned by 90 degrees: its own "up" is right.
   return (
-    `@keyframes climb{0%,100%{transform:scale(1)}${steps("transform:scale(1)", "transform:scale(1.4)")}}` +
-    `@keyframes climb-shadow{0%,100%{opacity:0;transform:none}${steps("opacity:0;transform:none", "opacity:1;transform:translate(5px,-7px)")}}`
+    `@keyframes climb{0%,100%{transform:scale(1)}${steps("transform:scale(1)", "transform:scale(1.3)")}}` +
+    `@keyframes climb-shadow{0%,100%{opacity:0;transform:none}${steps("opacity:0;transform:none", "opacity:1;transform:translate(3px,-2px)")}}`
   );
 }
 

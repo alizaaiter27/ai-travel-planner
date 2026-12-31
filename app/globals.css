@@ -68,7 +68,7 @@ h1,h2,h3{letter-spacing:-.03em;line-height:1;text-wrap:balance;font-weight:750}
 .tube .e,.tube .i,.tube .j{fill:none;stroke-linecap:round}.tube .e{stroke:#06201f;stroke-opacity:.2;stroke-width:7;transform:translate(1px,10px)}.tube .i{stroke:#fff;stroke-opacity:.13;stroke-width:18;transform:translateY(-1px)}.tube .j{stroke:#fff;stroke-opacity:.17;stroke-width:9;transform:translateY(-3px)}
 .tube .h{fill:none;stroke:#fff;stroke-opacity:.75;stroke-width:2.6;stroke-linecap:round;transform:translate(-1px,-7.5px)}
 /* bridges: the form's line rises over the example lines */
-.bridge .d{fill:#0b201f;fill-opacity:.62;filter:blur(7px)}.bridge .e{fill:#06201f;fill-opacity:.2}.bridge .i{fill:#fff;fill-opacity:.13}.bridge .j{fill:#fff;fill-opacity:.17}.bridge .g{fill:#fff;fill-opacity:.26;filter:blur(4px)}.bridge .h{fill:#fff;fill-opacity:.75}
+.bridge .d{fill:#0b201f;fill-opacity:.3;filter:blur(8px)}.bridge .e{fill:#06201f;fill-opacity:.2}.bridge .i{fill:#fff;fill-opacity:.13}.bridge .j{fill:#fff;fill-opacity:.17}.bridge .h{fill:#fff;fill-opacity:.75}
 .drawing .bridge{animation:show .5s 1.3s both}
 .big path{fill:none;stroke-width:150;stroke-linejoin:round}
 .drawing .tube path:not(.d){stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.7s var(--move) forwards}
@@ -82,7 +82,7 @@ h1,h2,h3{letter-spacing:-.03em;line-height:1;text-wrap:balance;font-weight:750}
 .train.climbs{background:none}
 .train.climbs::before,.train.climbs::after{content:"";position:absolute;inset:0;border-radius:inherit}
 .train.climbs::after{background:linear-gradient(#ffffff,#eef7f1)}
-.train.climbs::before{background:#0b201fb0;filter:blur(4px);opacity:0;animation:climb-shadow var(--t,16s) 1.6s ease-in-out infinite}
+.train.climbs::before{background:#0b201f60;filter:blur(4px);opacity:0;animation:climb-shadow var(--t,16s) 1.6s ease-in-out infinite}
 @keyframes ride{0%{offset-distance:0%;opacity:0}3%{opacity:1}97%{opacity:1}100%{offset-distance:100%;opacity:0}}
 
 /* stations */
