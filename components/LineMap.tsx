@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { roundedPath, type Point } from "@/lib/lines";
+import { BRIDGE_REACH, bridgeShape, roundedPath, type Point } from "@/lib/lines";
 
 // The metro lines behind a screen. Put it first inside a `.view` element: it
 // measures where the stations (`.bead`) really are and draws the lines
@@ -10,7 +10,8 @@ import { roundedPath, type Point } from "@/lib/lines";
 //   pass: one line through the stations of a pane (waiting, messages)
 
 type Line = { d: string; color: string };
-type Drawing = { width: number; height: number; wide: Line[]; tubes: Line[] };
+// `bridges`: where the first tube rises over the other ones.
+type Drawing = { width: number; height: number; wide: Line[]; tubes: Line[]; bridges?: Point[] };
 
 const PHONE = "(max-width: 860px)";
 
@@ -58,13 +59,17 @@ export default function LineMap({ kind }: { kind: "home" | "pass" }) {
             {drawing.tubes.map((line, index) => (
               <Tube key={index} {...line} />
             ))}
+            {drawing.bridges?.map((middle, index) => (
+              <Bridge key={index} middle={middle} color={drawing.tubes[0].color} />
+            ))}
           </>
         )}
       </svg>
+      {drawing?.bridges && <style>{climbs(drawing.tubes[0].d, drawing.bridges)}</style>}
       {drawing && (
         <div
           aria-hidden="true"
-          className="train ride"
+          className={drawing.bridges?.length ? "train ride climbs" : "train ride"}
           style={
             {
               offsetPath: `path("${drawing.tubes[0].d}")`,
@@ -91,6 +96,49 @@ function Tube({ d, color }: Line) {
   );
 }
 
+// The same glass as a tube, rising towards the viewer over the line below it.
+function Bridge({ middle, color }: { middle: Point; color: string }) {
+  return (
+    <g className="bridge">
+      <path className="d" d={bridgeShape(middle, 4, 36, 15)} />
+      <path style={{ fill: color }} d={bridgeShape(middle, 28, 35)} />
+      <path className="e" d={bridgeShape([middle[0] + 1, middle[1]], 7, 0)} />
+      <path className="i" d={bridgeShape(middle, 18, 23)} />
+      <path className="j" d={bridgeShape(middle, 9, 12)} />
+      <path className="g" d={bridgeShape(middle, 0, 20)} />
+      <path className="h" d={bridgeShape([middle[0] - 1, middle[1]], 2.6, 4)} />
+    </g>
+  );
+}
+
+// Keyframes that lift the light at each bridge and set it down behind it. They
+// run for as long as its ride, so a share of the time is a share of the way.
+function climbs(d: string, bridges: Point[]): string {
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", d);
+  const total = path.getTotalLength();
+  // The line only ever goes down, so the way to a height can be searched.
+  const share = (y: number) => {
+    let low = 0;
+    let high = total;
+    while (high - low > 0.5) {
+      const half = (low + high) / 2;
+      if (path.getPointAtLength(half).y < y) low = half;
+      else high = half;
+    }
+    return `${((low / total) * 100).toFixed(2)}%`;
+  };
+  const steps = (ground: string, top: string) =>
+    bridges
+      .map(([, y]) => `${share(y - BRIDGE_REACH)},${share(y + BRIDGE_REACH)}{${ground}}${share(y)}{${top}}`)
+      .join("");
+  // The light rides downwards, turned by 90 degrees: its own "up" is right.
+  return (
+    `@keyframes climb{0%,100%{transform:scale(1)}${steps("transform:scale(1)", "transform:scale(1.4)")}}` +
+    `@keyframes climb-shadow{0%,100%{opacity:0;transform:none}${steps("opacity:0;transform:none", "opacity:1;transform:translate(5px,-7px)")}}`
+  );
+}
+
 function measureIn(view: HTMLElement) {
   const box = view.getBoundingClientRect();
   return {
@@ -112,6 +160,8 @@ function drawHome(view: HTMLElement): Drawing {
   const pane = view.querySelector(".form")!.getBoundingClientRect();
   const how = centers(".how .bead");
   const tubes: Line[] = [];
+  const bridges: Point[] = [];
+  let downAt = 0; // where the form's line goes straight down (wide screens)
 
   if (phone) {
     const x = centers(".f > .bead")[0][0];
@@ -130,6 +180,7 @@ function drawHome(view: HTMLElement): Drawing {
     const right = pane.right - Math.min(120, W * 0.085);
     const howY = how[0][1];
     const bend = 110;
+    downAt = right;
     tubes.push({
       color: "var(--teal)",
       d: roundedPath(
@@ -158,12 +209,14 @@ function drawHome(view: HTMLElement): Drawing {
           62,
         );
     tubes.push({ d, color: example.dataset.color ?? "var(--plum)" });
+    if (!phone) bridges.push([downAt, first[1]]);
   });
 
   return {
     width: W,
     height: H,
     tubes,
+    bridges,
     wide: [
       {
         color: "var(--big3)",
