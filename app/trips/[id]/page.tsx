@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache, Suspense } from "react";
-import { ArrowLeftIcon, BookmarkIcon } from "@/components/icons";
 import ItineraryView from "@/components/ItineraryView";
+import Message from "@/components/Message";
 import PlaceCandidates from "@/components/PlaceCandidates";
 import { getTrip } from "@/lib/trips/store";
 
@@ -12,7 +12,10 @@ import { getTrip } from "@/lib/trips/store";
 const loadTrip = cache(getTrip);
 
 export async function generateMetadata({ params }: PageProps<"/trips/[id]">): Promise<Metadata> {
-  const trip = await loadTrip((await params).id);
+  // If the database is down the page itself shows the error; the tab still
+  // needs a title.
+  const trip = await loadTrip((await params).id).catch(() => undefined);
+  if (trip === undefined) return { title: "Trip", robots: { index: false, follow: false } };
   return {
     title: trip ? `${trip.request.days}-day trip to ${trip.plan.destinationName}` : "Trip not found",
     // Share links are private: keep them out of search engines.
@@ -24,21 +27,18 @@ export async function generateMetadata({ params }: PageProps<"/trips/[id]">): Pr
 // right away and the trip streams in when the database answers.
 export default function TripPage({ params }: PageProps<"/trips/[id]">) {
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-12 sm:px-6 sm:py-16">
-      <Link
-        href="/"
-        className="-ml-1 inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm font-medium text-primary underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    <main>
+      <Suspense
+        fallback={
+          <Message title="Opening your trip…">
+            <p>It will be here in a moment.</p>
+          </Message>
+        }
       >
-        <ArrowLeftIcon className="h-4 w-4" />
-        Plan a new trip
-      </Link>
-      <div className="mt-6">
-        <Suspense fallback={<p className="text-sm text-ink-muted">Loading trip…</p>}>
-          {params.then(({ id }) => (
-            <SavedTrip id={id} />
-          ))}
-        </Suspense>
-      </div>
+        {params.then(({ id }) => (
+          <SavedTrip id={id} />
+        ))}
+      </Suspense>
     </main>
   );
 }
@@ -50,18 +50,20 @@ async function SavedTrip({ id }: { id: string }) {
   const saved = new Date(trip.createdAt).toLocaleDateString("en", { dateStyle: "medium" });
 
   return (
-    <div className="space-y-6">
-      <p className="inline-flex items-center gap-2 rounded-full bg-primary-soft px-3 py-1 text-xs font-medium text-primary">
-        <BookmarkIcon className="h-3.5 w-3.5" />
-        Saved trip · {saved}
-      </p>
-      <ItineraryView
-        titleAs="h1"
-        itinerary={trip.plan.itinerary}
-        places={trip.plan.places}
-        budget={trip.request.budget}
-      />
+    <ItineraryView
+      itinerary={trip.plan.itinerary}
+      places={trip.plan.places}
+      budget={trip.request.budget}
+      back={
+        <>
+          <Link className="back" href="/">
+            Plan a new trip
+          </Link>
+          <p className="savedon">Saved on {saved}</p>
+        </>
+      }
+    >
       <PlaceCandidates destinationName={trip.plan.destinationName} places={trip.plan.places} />
-    </div>
+    </ItineraryView>
   );
 }

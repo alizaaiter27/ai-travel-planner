@@ -1,17 +1,18 @@
 "use client";
 
-import { AdvancedMarker, APIProvider, Map, useMap } from "@vis.gl/react-google-maps";
-import { useEffect, useState } from "react";
+import { APIProvider, ControlPosition, Map, useMap } from "@vis.gl/react-google-maps";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { MAP_STYLES } from "@/lib/google-maps/map-styles";
 import { dayColor } from "@/lib/itinerary/day-colors";
+import { useIsDark } from "@/lib/theme";
 import type { Itinerary, Place } from "@/types/trip";
 
 // A public browser key (restricted in Google Cloud to our websites and the
 // Maps JavaScript API). NEXT_PUBLIC_ means Next.js puts it in browser code.
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-// Advanced markers need a Map ID. "DEMO_MAP_ID" is Google's ready-made one.
-const MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID";
 
-export type MapStop = {
+type MapStop = {
   placeId: string;
   day: number;
   number: number; // position within the day: 1, 2, 3…
@@ -24,11 +25,12 @@ type Props = {
   places: Place[];
   visibleDay: number | null; // null = all days
   selectedPlaceId: string | null;
-  onSelect: (placeId: string) => void;
+  onSelect: (placeId: string, day: number) => void;
 };
 
 export default function TripMap({ itinerary, places, visibleDay, selectedPlaceId, onSelect }: Props) {
   const [loadFailed, setLoadFailed] = useState(false);
+  const dark = useIsDark();
 
   // Google reports key problems (e.g. this website isn't allowed for the key)
   // by calling a global window.gm_authFailure function, not through the
@@ -46,98 +48,182 @@ export default function TripMap({ itinerary, places, visibleDay, selectedPlaceId
 
   if (!API_KEY || loadFailed) {
     return (
-      <div className="flex h-full min-h-64 items-center justify-center rounded-xl border border-dashed border-line-strong p-6 text-center text-sm text-ink-muted">
-        The map isn&apos;t available right now. The itinerary and its Google
-        Maps links still work.
-      </div>
+      <p className="map-off">
+        The map isn’t available right now. The itinerary and its Google Maps
+        links still work.
+      </p>
     );
   }
 
-  const stops = toMapStops(itinerary, places).filter(
-    (stop) => visibleDay === null || stop.day === visibleDay,
-  );
+  const stops = toMapStops(itinerary, places);
 
   return (
     <APIProvider apiKey={API_KEY} onError={() => setLoadFailed(true)}>
+      {/* No mapId: Google only accepts our own colours without one. */}
       <Map
-        mapId={MAP_ID}
         defaultCenter={stops[0]?.position ?? { lat: 0, lng: 0 }}
         defaultZoom={13}
         gestureHandling="cooperative" // on phones, one finger scrolls the page, two move the map
         disableDefaultUI
         zoomControl
-        className="h-full min-h-64 w-full overflow-hidden rounded-xl bg-surface-muted"
+        zoomControlOptions={{ position: ControlPosition.RIGHT_CENTER }}
+        clickableIcons={false}
+        styles={dark ? MAP_STYLES.evening : MAP_STYLES.day}
+        className="h-full w-full"
       >
-        {stops.map((stop) => {
-          const selected = stop.placeId === selectedPlaceId;
-          return (
-            <AdvancedMarker
-              key={stop.placeId}
-              position={stop.position}
-              title={`Day ${stop.day}, stop ${stop.number}: ${stop.name}`}
-              onClick={() => onSelect(stop.placeId)}
-              zIndex={selected ? 1000 : stop.number}
-            >
-              <div
-                className={
-                  "flex items-center justify-center rounded-full border-2 border-white font-semibold text-white shadow-md transition-transform " +
-                  (selected ? "h-9 w-9 scale-110 text-sm ring-4 ring-black/30" : "h-7 w-7 text-xs")
-                }
-                style={{ backgroundColor: dayColor(stop.day) }}
-              >
-                {stop.number}
-              </div>
-            </AdvancedMarker>
-          );
-        })}
-        <FitToStops stops={stops} />
-        <PanToSelected stops={stops} selectedPlaceId={selectedPlaceId} />
+        <DayLines
+          stops={stops}
+          visibleDay={visibleDay}
+          selectedPlaceId={selectedPlaceId}
+          onSelect={onSelect}
+        />
+        <Camera
+          stops={stops.filter((stop) => visibleDay === null || stop.day === visibleDay)}
+          selectedPlaceId={selectedPlaceId}
+        />
       </Map>
     </APIProvider>
   );
 }
 
-// Zooms the map so every visible stop fits, whenever the set of stops changes.
-function FitToStops({ stops }: { stops: MapStop[] }) {
+type Pixel = { x: number; y: number };
+
+// Our own layer on the map: one line per day and a station for each stop.
+// React draws it; Google only tells us where each place is in pixels.
+function DayLines({
+  stops,
+  visibleDay,
+  selectedPlaceId,
+  onSelect,
+}: {
+  stops: MapStop[];
+  visibleDay: number | null;
+  selectedPlaceId: string | null;
+  onSelect: (placeId: string, day: number) => void;
+}) {
   const map = useMap();
+  const [pane, setPane] = useState<Element | null>(null);
+  const [pixels, setPixels] = useState<Pixel[]>([]);
+  // The latest stops, for Google's draw() calls that come at any time.
+  const stopsRef = useRef(stops);
+  useEffect(() => {
+    stopsRef.current = stops;
+  });
+
+  useEffect(() => {
+    if (!map) return;
+    class Layer extends google.maps.OverlayView {
+      onAdd() {
+        // The pane above the map that receives clicks and taps.
+        setPane(this.getPanes()?.overlayMouseTarget ?? null);
+      }
+      draw() {
+        const projection = this.getProjection();
+        setPixels(
+          stopsRef.current.map((stop) => {
+            const point = projection.fromLatLngToDivPixel(stop.position);
+            return { x: point?.x ?? 0, y: point?.y ?? 0 };
+          }),
+        );
+      }
+      onRemove() {
+        setPane(null);
+      }
+    }
+    const layer = new Layer();
+    layer.setMap(map);
+    return () => layer.setMap(null);
+  }, [map]);
+
+  if (!pane || pixels.length !== stops.length) return null;
+
+  const placed = stops.map((stop, index) => ({ ...stop, ...pixels[index] }));
+  const days = [...new Set(stops.map((stop) => stop.day))];
+
+  return createPortal(
+    <>
+      <svg className="ways" aria-hidden="true">
+        {days.map((day) => {
+          const points = placed
+            .filter((stop) => stop.day === day)
+            .map((stop) => `${stop.x},${stop.y}`)
+            .join(" ");
+          return (
+            <g key={day} opacity={visibleDay === null || visibleDay === day ? 1 : 0.15}>
+              <polyline points={points} stroke="var(--land)" strokeWidth={17} />
+              <polyline points={points} stroke={dayColor(day)} strokeWidth={11} />
+              <polyline points={points} stroke="#fff" strokeOpacity={0.45} strokeWidth={2.5} />
+            </g>
+          );
+        })}
+      </svg>
+      {placed.map((stop) => {
+        const selected = stop.placeId === selectedPlaceId;
+        const names = ["pin"];
+        if (visibleDay === null) names.push("small");
+        else if (visibleDay !== stop.day) names.push("off");
+        if (selected) names.push("sel");
+        return (
+          <button
+            key={stop.placeId}
+            type="button"
+            className={names.join(" ")}
+            aria-label={`Day ${stop.day}, stop ${stop.number}: ${stop.name}`}
+            aria-pressed={selected}
+            style={
+              {
+                transform: `translate(${stop.x}px, ${stop.y}px)`,
+                "--c": dayColor(stop.day),
+              } as React.CSSProperties
+            }
+            onClick={() => onSelect(stop.placeId, stop.day)}
+          >
+            <span className="bead">{stop.number}</span>
+          </button>
+        );
+      })}
+    </>,
+    pane,
+  );
+}
+
+// Room for the day filter above, the zoom buttons on the right, and the
+// stop's name and Google's logo below.
+const PADDING = { top: 100, right: 88, bottom: 140, left: 50 };
+
+// Moves the map: all visible stops fit when the day changes; a selected stop
+// comes back into view if the visitor had moved the map away from it.
+function Camera({ stops, selectedPlaceId }: { stops: MapStop[]; selectedPlaceId: string | null }) {
+  const map = useMap();
+  const shown = useRef<string | null>(null);
   const key = stops.map((s) => s.placeId).join(",");
 
   useEffect(() => {
     if (!map || stops.length === 0) return;
-    if (stops.length === 1) {
-      map.setCenter(stops[0].position);
-      map.setZoom(15);
+    if (shown.current !== key) {
+      shown.current = key;
+      if (stops.length === 1) {
+        map.setCenter(stops[0].position);
+        map.setZoom(15);
+        return;
+      }
+      const bounds = new google.maps.LatLngBounds();
+      for (const stop of stops) bounds.extend(stop.position);
+      map.fitBounds(bounds, PADDING);
       return;
     }
-    const bounds = new google.maps.LatLngBounds();
-    for (const stop of stops) bounds.extend(stop.position);
-    map.fitBounds(bounds, 40); // 40px padding around the edges
-    // `key` changes only when the visible stops change, not on every render.
+    const selected = stops.find((s) => s.placeId === selectedPlaceId);
+    if (selected && !map.getBounds()?.contains(selected.position)) map.panTo(selected.position);
+    // `key` stands for `stops`, which is a new array on every render; without
+    // it the map would jump back while the visitor drags it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, key]);
-
-  return null;
-}
-
-// Moves the map to the selected stop (e.g. after clicking it in the list).
-function PanToSelected({ stops, selectedPlaceId }: { stops: MapStop[]; selectedPlaceId: string | null }) {
-  const map = useMap();
-  const selected = stops.find((s) => s.placeId === selectedPlaceId);
-  // Depend on plain values, not the `selected` object: `stops` is rebuilt on
-  // every render, so the object is always "new" and the map would keep
-  // jumping back while the user drags it.
-  const lat = selected?.position.lat;
-  const lng = selected?.position.lng;
-
-  useEffect(() => {
-    if (map && lat !== undefined && lng !== undefined) map.panTo({ lat, lng });
-  }, [map, selectedPlaceId, lat, lng]);
+  }, [map, key, selectedPlaceId]);
 
   return null;
 }
 
 // Joins itinerary stops with their real coordinates from Google's place data.
-export function toMapStops(itinerary: Itinerary, places: Place[]): MapStop[] {
+function toMapStops(itinerary: Itinerary, places: Place[]): MapStop[] {
   const byId = new globalThis.Map(places.map((p) => [p.id, p]));
   return itinerary.days.flatMap((day) =>
     day.items.flatMap((item, index) => {

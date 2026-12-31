@@ -1,4 +1,6 @@
-# AI Travel Planner
+# RIHLA
+
+An AI travel planner. (Rihla, رحلة, is Arabic for "journey".)
 
 Plan a day-by-day trip using **real places**. Enter a destination, trip length,
 budget, and interests; the app finds real attractions and restaurants with
@@ -32,33 +34,32 @@ good at (organizing, explaining) and takes the facts from a real data source:
 - **AI itinerary** — time slots, reasons, durations, and cost estimates,
   generated with OpenAI structured outputs. The response schema only accepts
   this request's real place IDs.
-- **Interactive map** — day-colored numbered markers; click a stop to find it
-  on the map, or a marker to find it in the list; filter by day.
-- **Budget summary** — per-day and total estimates vs. your budget, computed
+- **Interactive map** — Google Maps in the app's own colors, with one line per
+  day and a station for each stop; click a stop to find it on the map, or a
+  station to find it in the list; filter by day.
+- **Budget summary** — one bar with a piece per day; per-day and total estimates vs. your budget, computed
   in code and clearly labeled as estimates.
 - **Saved trips** — save a plan to a private, unguessable link; reopen it on
   any device. "Your saved trips" lists the ones saved in this browser.
 - **Useful states** — step-by-step loading progress, errors with retry where
   it helps, "not enough places" instead of made-up filler.
-- **Responsive** — list + sticky map on desktop, stacked on phones.
-- **Designed and accessible** — a travel palette built from design tokens,
-  light and dark mode, 44 px touch targets, visible keyboard focus, reduced
-  motion respected, and zero violations in an axe-core WCAG 2.2 AA audit.
+- **Responsive** — plan + sticky map on desktop, stacked on phones.
+- **A city line map made of glass** — every day is a colored line and every
+  stop a station. The lines are drawn from where the stations really are, so
+  they fit any screen. Day and evening colors, visible keyboard focus, 44 px
+  touch targets, reduced motion respected, and no violations in an axe-core
+  WCAG 2.2 AA check.
 
-| Trip form | Planning progress | Budget estimate |
+| Planning progress | Evening colors | Phone |
 |---|---|---|
-| ![Trip form](docs/screenshots/trip-form.jpg) | ![Step-by-step loading](docs/screenshots/loading.jpg) | ![Plan and budget](docs/screenshots/plan-and-budget.jpg) |
-
-| Itinerary with linked map | Phone |
-|---|---|
-| ![Itinerary timeline next to the map](docs/screenshots/itinerary-and-map.jpg) | ![Phone layout](docs/screenshots/mobile.jpg) |
+| ![Step-by-step loading](docs/screenshots/loading.jpg) | ![Evening colors](docs/screenshots/evening.jpg) | ![Phone layout](docs/screenshots/mobile.jpg) |
 
 ## Tech stack
 
 | Area | Technology |
 |---|---|
 | Framework | Next.js 16 (App Router, Route Handlers, Cache Components), React 19, TypeScript |
-| Styling | Tailwind CSS 4 with design tokens; Playfair Display + Inter via `next/font` |
+| Styling | CSS design tokens with Tailwind CSS 4; Albert Sans via `next/font` |
 | Validation | Zod 4 (shared by browser and server) |
 | Places | Google Places API (New) — Text Search |
 | AI | OpenAI Responses API with structured outputs (`gpt-6.1-terra` by default) |

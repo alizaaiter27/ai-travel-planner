@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { z } from "zod";
 import { tripRequestSchema } from "@/lib/schemas/trip";
 import {
@@ -10,20 +10,8 @@ import {
   MAX_PREFERENCES_LENGTH,
   MIN_DAYS,
 } from "@/lib/trip-options";
-import {
-  AlertCircleIcon,
-  CheckIcon,
-  LandmarkIcon,
-  MapPinIcon,
-  MoonIcon,
-  MountainIcon,
-  PaletteIcon,
-  ShoppingBagIcon,
-  SpinnerIcon,
-  SunIcon,
-  UsersIcon,
-  UtensilsIcon,
-} from "@/components/icons";
+import GlassLens from "@/components/GlassLens";
+import { CheckIcon, MinusIcon, PlusIcon } from "@/components/icons";
 import type { Currency, Interest, TripRequest } from "@/types/trip";
 
 // What the user has typed so far. Number fields are kept as strings
@@ -59,53 +47,38 @@ function toFormErrors(error: z.ZodError<TripRequest>): FormErrors {
   return errors;
 }
 
-const inputClass =
-  "mt-1.5 block min-h-11 rounded-lg border border-line-strong bg-surface px-3 py-2 text-base text-ink " +
-  "placeholder:text-ink-muted/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 " +
-  "aria-[invalid=true]:border-red-600 dark:aria-[invalid=true]:border-red-400";
-
-const labelClass = "block text-sm font-medium";
-const hintClass = "mt-1 text-xs text-ink-muted";
-
 // Google Places is searched for the first few interests only (see
 // MAX_INTEREST_QUERIES in lib/google-maps/places.ts), so the form says so
 // and stops more being picked, instead of silently ignoring them.
 const MAX_INTERESTS = 3;
 
-const INTEREST_ICONS: Record<Interest, (props: { className?: string }) => React.ReactNode> = {
-  "Culture & history": LandmarkIcon,
-  "Food & drink": UtensilsIcon,
-  "Nature & outdoors": MountainIcon,
-  "Art & museums": PaletteIcon,
-  Nightlife: MoonIcon,
-  Shopping: ShoppingBagIcon,
-  "Family-friendly": UsersIcon,
-  Relaxation: SunIcon,
-};
-
 type Props = {
   onSubmit: (request: TripRequest) => void;
-  isLoading: boolean;
 };
 
-export default function TripForm({ onSubmit, isLoading }: Props) {
+// Each answer is a station on the line: it gets a tick when it's filled in.
+export default function TripForm({ onSubmit }: Props) {
   const [values, setValues] = useState<FormValues>(initialValues);
   const [errors, setErrors] = useState<FormErrors>({});
+  const paneRef = useRef<HTMLFormElement>(null);
 
-  function updateField<K extends keyof FormValues>(
-    field: K,
-    value: FormValues[K],
-  ) {
+  function updateField<K extends keyof FormValues>(field: K, value: FormValues[K]) {
     setValues((prev) => ({ ...prev, [field]: value }));
+    setErrors((prev) => ({ ...prev, [field]: undefined })); // being fixed
   }
 
   function toggleInterest(interest: Interest) {
-    setValues((prev) => ({
-      ...prev,
-      interests: prev.interests.includes(interest)
-        ? prev.interests.filter((i) => i !== interest)
-        : [...prev.interests, interest],
-    }));
+    updateField(
+      "interests",
+      values.interests.includes(interest)
+        ? values.interests.filter((i) => i !== interest)
+        : [...values.interests, interest],
+    );
+  }
+
+  function stepDays(change: number) {
+    const days = Math.round(Number(values.days)) || MIN_DAYS;
+    updateField("days", String(Math.min(MAX_DAYS, Math.max(MIN_DAYS, days + change))));
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -129,77 +102,72 @@ export default function TripForm({ onSubmit, isLoading }: Props) {
   }
 
   const interestsFull = values.interests.length >= MAX_INTERESTS;
+  const done = {
+    destination: values.destination.trim().length >= 2,
+    days: Number(values.days) >= MIN_DAYS && Number(values.days) <= MAX_DAYS,
+    budget: Number(values.budget) > 0,
+  };
+  // What a field needs so screen readers read its error with it.
+  const invalid = (field: keyof FormValues) => ({
+    "aria-invalid": Boolean(errors[field]),
+    "aria-describedby": errors[field] ? `${field}-error` : undefined,
+  });
+  const messages = Object.entries(errors).filter(([, message]) => message);
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      noValidate
-      className="space-y-6 rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-8"
-    >
-      <div>
-        <label htmlFor="destination" className={labelClass}>
-          Where are you going?
-        </label>
-        <div className="relative">
-          <MapPinIcon className="pointer-events-none absolute top-1/2 left-3 mt-[3px] h-5 w-5 -translate-y-1/2 text-ink-muted" />
+    <form ref={paneRef} onSubmit={handleSubmit} noValidate className="glass form">
+      <GlassLens paneRef={paneRef} />
+      <div className="stops">
+        <div className="f">
+          <Station done={done.destination} />
+          <label htmlFor="destination">Where to?</label>
           <input
             id="destination"
             type="text"
-            placeholder="e.g. Lisbon, Portugal"
+            placeholder="Lisbon, Portugal"
             autoComplete="off"
             value={values.destination}
             onChange={(e) => updateField("destination", e.target.value)}
-            aria-invalid={Boolean(errors.destination)}
-            aria-describedby={
-              errors.destination ? "destination-error" : undefined
-            }
-            className={`${inputClass} w-full pl-10`}
+            {...invalid("destination")}
           />
         </div>
-        <FieldError id="destination-error" message={errors.destination} />
-      </div>
 
-      <div className="grid gap-6 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
-        <div>
-          <label htmlFor="days" className={labelClass}>
-            Number of days
-          </label>
-          <input
-            id="days"
-            type="number"
-            inputMode="numeric"
-            min={MIN_DAYS}
-            max={MAX_DAYS}
-            value={values.days}
-            onChange={(e) => updateField("days", e.target.value)}
-            aria-invalid={Boolean(errors.days)}
-            aria-describedby={errors.days ? "days-error days-hint" : "days-hint"}
-            className={`${inputClass} w-full`}
-          />
-          <p id="days-hint" className={hintClass}>
-            {MIN_DAYS}–{MAX_DAYS} days
-          </p>
-          <FieldError id="days-error" message={errors.days} />
+        <div className="f">
+          <Station done={done.days} />
+          <label htmlFor="days">How many days?</label>
+          <div className="pair">
+            <button type="button" className="step" aria-label="One day less" onClick={() => stepDays(-1)}>
+              <MinusIcon />
+            </button>
+            <input
+              id="days"
+              type="number"
+              inputMode="numeric"
+              min={MIN_DAYS}
+              max={MAX_DAYS}
+              value={values.days}
+              onChange={(e) => updateField("days", e.target.value)}
+              {...invalid("days")}
+            />
+            <button type="button" className="step" aria-label="One day more" onClick={() => stepDays(1)}>
+              <PlusIcon />
+            </button>
+          </div>
         </div>
 
-        <div>
-          <label htmlFor="budget" className={labelClass}>
-            Total budget
-          </label>
-          <div className="flex gap-2">
+        <div className="f">
+          <Station done={done.budget} />
+          <label htmlFor="budget">Total budget</label>
+          <div className="pair">
             <input
               id="budget"
               type="number"
               inputMode="decimal"
               min={0}
-              placeholder="e.g. 1200"
+              placeholder="300"
               value={values.budget}
               onChange={(e) => updateField("budget", e.target.value)}
-              aria-invalid={Boolean(errors.budget)}
-              aria-describedby={
-                errors.budget ? "budget-error budget-hint" : "budget-hint"
-              }
-              className={`${inputClass} min-w-0 flex-1`}
+              {...invalid("budget")}
             />
             <label htmlFor="currency" className="sr-only">
               Currency
@@ -208,10 +176,7 @@ export default function TripForm({ onSubmit, isLoading }: Props) {
               id="currency"
               value={values.currency}
               // The options come from CURRENCIES, so the value is always a Currency.
-              onChange={(e) =>
-                updateField("currency", e.target.value as Currency)
-              }
-              className={`${inputClass} w-auto shrink-0`}
+              onChange={(e) => updateField("currency", e.target.value as Currency)}
             >
               {CURRENCIES.map((code) => (
                 <option key={code} value={code}>
@@ -220,110 +185,89 @@ export default function TripForm({ onSubmit, isLoading }: Props) {
               ))}
             </select>
           </div>
-          <p id="budget-hint" className={hintClass}>
-            For activities and meals. Hotels and travel aren&apos;t included.
-          </p>
-          <FieldError id="budget-error" message={errors.budget} />
+        </div>
+
+        <div className="send">
+          <button type="submit" className="go">
+            Plan my trip
+          </button>
+        </div>
+
+        {/* On wide screens the stations sit on the line under the answers. */}
+        <div className="rail" aria-hidden="true">
+          <Station done={done.destination} />
+          <Station done={done.days} />
+          <Station done={done.budget} />
         </div>
       </div>
 
-      <fieldset
-        aria-describedby={
-          errors.interests ? "interests-error interests-hint" : "interests-hint"
-        }
-      >
-        <legend className={labelClass}>What do you enjoy?</legend>
-        <p id="interests-hint" className={hintClass}>
-          Pick up to {MAX_INTERESTS} ({values.interests.length} chosen).
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
+      <fieldset className="enjoy" aria-describedby={errors.interests ? "interests-error" : undefined}>
+        <legend>
+          What do you enjoy? Pick up to {MAX_INTERESTS} ({values.interests.length} chosen).
+        </legend>
+        <div className="chips">
           {INTERESTS.map((interest, index) => {
             const checked = values.interests.includes(interest);
-            const disabled = !checked && interestsFull;
-            const InterestIcon = INTEREST_ICONS[interest];
             return (
-              <label
-                key={interest}
-                className={
-                  "flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm transition-colors " +
-                  "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/40 " +
-                  (checked
-                    ? "cursor-pointer border-primary bg-primary text-on-primary"
-                    : disabled
-                      ? "cursor-not-allowed border-line text-ink-muted opacity-60"
-                      : "cursor-pointer border-line-strong hover:border-primary hover:bg-primary-soft")
-                }
-              >
+              <label key={interest} className="chip">
                 <input
                   // The first checkbox gets id="interests" so focus() can find the group.
                   id={index === 0 ? "interests" : undefined}
                   type="checkbox"
-                  className="sr-only"
                   checked={checked}
-                  disabled={disabled}
+                  disabled={!checked && interestsFull}
                   onChange={() => toggleInterest(interest)}
                 />
-                {checked ? (
-                  <CheckIcon className="h-4 w-4" />
-                ) : (
-                  <InterestIcon className="h-4 w-4" />
-                )}
                 {interest}
               </label>
             );
           })}
         </div>
-        <FieldError id="interests-error" message={errors.interests} />
       </fieldset>
 
-      <div>
-        <label htmlFor="preferences" className={labelClass}>
-          Anything else?{" "}
-          <span className="font-normal text-ink-muted">(optional)</span>
+      <div className="more">
+        <label htmlFor="preferences" className="sr-only">
+          Anything else? (optional)
         </label>
         <textarea
           id="preferences"
-          rows={3}
-          placeholder="e.g. vegetarian food, slow mornings, avoid long walks"
+          rows={1}
+          placeholder="Anything else? Vegetarian food, slow mornings…"
           value={values.preferences}
           onChange={(e) => updateField("preferences", e.target.value)}
-          aria-invalid={Boolean(errors.preferences)}
-          aria-describedby={
-            errors.preferences ? "preferences-error" : undefined
-          }
-          className={`${inputClass} w-full`}
+          {...invalid("preferences")}
         />
-        <p className="mt-1 text-right text-xs text-ink-muted">
-          {values.preferences.length}/{MAX_PREFERENCES_LENGTH}
+        <p>
+          For activities and meals. Hotels and travel aren’t included. Usually
+          takes 15 to 45 seconds.
         </p>
-        <FieldError id="preferences-error" message={errors.preferences} />
+        {values.preferences.length > MAX_PREFERENCES_LENGTH * 0.8 && (
+          <p className="count">
+            {values.preferences.length} of {MAX_PREFERENCES_LENGTH} characters
+          </p>
+        )}
       </div>
 
-      <div className="flex flex-col gap-3 border-t border-line pt-6 sm:flex-row sm:items-center">
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-accent px-6 font-medium text-on-accent transition-colors hover:bg-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-70 sm:w-auto"
-        >
-          {isLoading && <SpinnerIcon className="h-4 w-4" />}
-          {isLoading ? "Planning your trip…" : "Plan my trip"}
-        </button>
-        <p className="text-sm text-ink-muted">Usually takes 15–45 seconds.</p>
+      <div role="alert" className={messages.length > 0 ? "errs" : undefined}>
+        {messages.map(([field, message]) => (
+          <p key={field} id={`${field}-error`}>
+            {message}
+          </p>
+        ))}
       </div>
+
+      {/* On narrow screens the button comes last, after all questions. */}
+      <button type="submit" className="go late">
+        Plan my trip
+      </button>
     </form>
   );
 }
 
-function FieldError({ id, message }: { id: string; message?: string }) {
-  if (!message) return null;
+function Station({ done }: { done: boolean }) {
   return (
-    <p
-      id={id}
-      role="alert"
-      className="mt-1.5 flex items-center gap-1.5 text-sm text-red-600 dark:text-red-400"
-    >
-      <AlertCircleIcon className="h-4 w-4 shrink-0" />
-      {message}
-    </p>
+    <span className={done ? "bead ok" : "bead"} aria-hidden="true">
+      <CheckIcon />
+    </span>
   );
 }
